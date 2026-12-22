@@ -10,13 +10,18 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install Tools
+      - name: Install Tools & Find Icarus Path
+        shell: pwsh
         run: |
           choco install iverilog -y
           pip install gradio matplotlib pyinstaller
+          $iverilogBin = (Get-Command iverilog.exe).Source
+          $iverilogDir = Split-Path (Split-Path $iverilogBin -Parent) -Parent
+          echo "IVERILOG_DIR=$iverilogDir" >> $env:GITHUB_ENV
       - name: Build Standalone EXE
+        shell: pwsh
         run: |
-          pyinstaller --noconfirm --onefile --console --name "THANA-RTL-Verifier-PRO" --add-data "C:\iverilog;iverilog" --collect-all gradio --collect-all gradio_client --collect-all safehttpx --collect-all groovy desktop_app.py
+          pyinstaller --noconfirm --onefile --console --name "THANA-RTL-Verifier-PRO" --add-data "$env:IVERILOG_DIR;iverilog" --collect-all gradio --collect-all gradio_client --collect-all safehttpx --collect-all groovy desktop_app.py
       - name: Upload Ready EXE
         uses: actions/upload-artifact@v4
         with:
