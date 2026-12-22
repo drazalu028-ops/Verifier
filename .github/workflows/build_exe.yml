@@ -10,18 +10,23 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install Tools & Find Icarus Path
+      - name: Install Icarus Verilog via MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-iverilog
+      - name: Install Python Packages & Build EXE
         shell: pwsh
         run: |
-          choco install iverilog -y
           pip install gradio matplotlib pyinstaller
-          $iverilogBin = (Get-Command iverilog.exe).Source
-          $iverilogDir = Split-Path (Split-Path $iverilogBin -Parent) -Parent
-          echo "IVERILOG_DIR=$iverilogDir" >> $env:GITHUB_ENV
-      - name: Build Standalone EXE
-        shell: pwsh
-        run: |
-          pyinstaller --noconfirm --onefile --console --name "THANA-RTL-Verifier-PRO" --add-data "$env:IVERILOG_DIR;iverilog" --collect-all gradio --collect-all gradio_client --collect-all safehttpx --collect-all groovy desktop_app.py
+          New-Item -ItemType Directory -Force -Path "iverilog\bin"
+          New-Item -ItemType Directory -Force -Path "iverilog\lib"
+          Copy-Item "D:\a\_temp\msys64\mingw64\bin\iverilog.exe" "iverilog\bin\"
+          Copy-Item "D:\a\_temp\msys64\mingw64\bin\vvp.exe" "iverilog\bin\"
+          Copy-Item "D:\a\_temp\msys64\mingw64\bin\*.dll" "iverilog\bin\"
+          Copy-Item -Recurse "D:\a\_temp\msys64\mingw64\lib\ivl" "iverilog\lib\"
+          pyinstaller --noconfirm --onefile --console --name "THANA-RTL-Verifier-PRO" --add-data "iverilog;iverilog" --collect-all gradio --collect-all gradio_client --collect-all safehttpx --collect-all groovy desktop_app.py
       - name: Upload Ready EXE
         uses: actions/upload-artifact@v4
         with:
