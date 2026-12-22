@@ -1,0 +1,24 @@
+name: Build Windows Desktop EXE
+on: [push]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Tools
+        run: |
+          choco install iverilog -y
+          pip install gradio matplotlib pyinstaller
+      - name: Build Standalone EXE
+        run: |
+          pyinstaller --noconfirm --onefile --console --name "THANA-RTL-Verifier-PRO" --add-data "C:\iverilog;iverilog" --collect-all gradio --collect-all gradio_client --collect-all safehttpx --collect-all groovy desktop_app.py
+      - name: Upload Ready EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: THANA-RTL-Verifier-PRO-Windows
+          path: dist/THANA-RTL-Verifier-PRO.exe
