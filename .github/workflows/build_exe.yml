@@ -10,27 +10,21 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install Icarus Verilog via MSYS2
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: true
-          install: mingw-w64-x86_64-iverilog
-      - name: Install Python Packages & Build EXE
+      - name: Install Dependencies and Icarus Verilog
         shell: pwsh
         run: |
           pip install gradio matplotlib pyinstaller
-          $ivExe = Get-ChildItem -Path C:\, D:\ -Filter "iverilog.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          $mingwRoot = Split-Path (Split-Path $ivExe.FullName -Parent) -Parent
-          New-Item -ItemType Directory -Force -Path "iverilog\bin"
-          New-Item -ItemType Directory -Force -Path "iverilog\lib"
-          Copy-Item "$mingwRoot\bin\iverilog.exe" "iverilog\bin\"
-          Copy-Item "$mingwRoot\bin\vvp.exe" "iverilog\bin\"
-          Copy-Item "$mingwRoot\bin\*.dll" "iverilog\bin\"
-          Copy-Item -Recurse "$mingwRoot\lib\ivl\*" "iverilog\lib\"
+          winget install --id=bleyer.iverilog -e --accept-source-agreements --accept-package-agreements
+          $ivExe = Get-ChildItem -Path "C:\" -Filter "iverilog.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          $ivDir = Split-Path (Split-Path $ivExe.FullName -Parent) -Parent
+          Copy-Item -Recurse -Force "$ivDir" "iverilog"
+      - name: Build Standalone EXE
+        shell: pwsh
+        run: |
           pyinstaller --noconfirm --onefile --console --name "THANA-RTL-Verifier-PRO" --add-data "iverilog;iverilog" --collect-all gradio --collect-all gradio_client --collect-all safehttpx --collect-all groovy desktop_app.py
       - name: Upload Ready EXE
         uses: actions/upload-artifact@v4
         with:
           name: THANA-RTL-Verifier-PRO-Windows
           path: dist/THANA-RTL-Verifier-PRO.exe
+
