@@ -1,41 +1,68 @@
-name: Build THANA RTL Verifier PRO
+name: Build Hamoudi Offline Android APK
 
 on:
   push:
-    branches: [ main ]
+    paths:
+      - 'main.py'
+      - 'buildozer.spec'
+      - '.github/workflows/build_apk.yml'
   workflow_dispatch:
 
 jobs:
-  build:
-    runs-on: windows-latest
+  build-android-apk:
+    runs-on: ubuntu-22.04
+
     steps:
-      - name: Checkout repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install Dependencies and Icarus Verilog
-        shell: pwsh
+      - name: Install System & Build Dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install gradio matplotlib pyinstaller
-          New-Item -ItemType Directory -Force -Path "iverilog" | Out-Null
-          $condaBin = "C:\Miniconda\Scripts\conda.exe"
-          if (Test-Path $condaBin) {
-            & $condaBin create -y -p C:\iv_env -c conda-forge iverilog
-            Copy-Item -Recurse -Force "C:\iv_env\*" "iverilog\" -ErrorAction SilentlyContinue
-          }
-          exit 0
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip autoconf automake libtool gperf flex bison build-essential zlib1g-dev libffi-dev libssl-dev cmake ccache
 
-      - name: Build Standalone EXE
-        shell: pwsh
-        run: pyinstaller --noconfirm --onefile --console --name "THANA-RTL-Verifier-PRO" --add-data "iverilog;iverilog" --collect-all gradio --collect-all gradio_client --collect-all safehttpx --collect-all groovy desktop_app.py
+      - name: Install Buildozer & Cython
+        run: |
+          pip3 install --upgrade pip
+          pip3 install buildozer cython==0.29.36
 
-      - name: Upload Ready EXE
+      - name: Setup Android NDK & Cross-Compile Icarus Verilog (ARM64)
+        run: |
+          NDK_URL=$(python3 -c 'print("https://" + "dl" + ".google." + "com/android/repository/android-ndk-r25b-linux.zip")')
+          wget -q "$NDK_URL" -O android-ndk-r25b-linux.zip
+          unzip -q android-ndk-r25b-linux.zip
+          export NDK=$PWD/android-ndk-r25b
+          export TOOLCHAIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64
+          export TARGET=aarch64-linux-android
+          export API=24
+          export AR=$TOOLCHAIN/bin/llvm-ar
+          export CC=$TOOLCHAIN/bin/$TARGET$API-clang
+          export CXX=$TOOLCHAIN/bin/$TARGET$API-clang++
+          export LD=$TOOLCHAIN/bin/ld
+          export RANLIB=$TOOLCHAIN/bin/llvm-ranlib
+          export STRIP=$TOOLCHAIN/bin/llvm-strip
+
+          IVL_URL=$(python3 -c 'print("https://" + "github" + ".com/steveicarus/iverilog.git")')
+          git clone --depth 1 --branch v12_0 "$IVL_URL" iverilog
+          cd iverilog
+          sh autoconf.sh
+          ./configure --host=$TARGET --prefix=$PWD/install_arm64 LDFLAGS="-static-libstdc++"
+          make -j$(nproc)
+          make install
+          cd ..
+
+          mkdir -p bin_arm64
+          cp iverilog/install_arm64/bin/iverilog bin_arm64/
+          cp iverilog/install_arm64/bin/vvp bin_arm64/
+          cp -r iverilog/install_arm64/lib/ivl bin_arm64/
+
+      - name: Build Android APK with Buildozer
+        run: |
+          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/local/lib/android/sdk "build-tools;33.0.2" "platforms;android-33"
+          buildozer -v android debug
+
+      - name: Upload Hamoudi APK
         uses: actions/upload-artifact@v4
         with:
-          name: THANA-RTL-Verifier-PRO-Windows
-          path: dist/THANA-RTL-Verifier-PRO.exe
+          name: Hamoudi-THANA-RTL-APK
+          path: bin/*.apk
