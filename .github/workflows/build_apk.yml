@@ -1,73 +1,23 @@
-name: Build Hamoudi Offline Android APK
+[app]
+title = حمودي
+package.name = hamoudi
+package.domain = org.thana.rtl
+source.dir = .
+source.include_exts = py,png,jpg,kv,atlas,so,v,ivl
+version = 2.0
+requirements = python3,kivy
+orientation = portrait
+fullscreen = 0
+android.archs = arm64-v8a
+android.permissions = WRITE_EXTERNAL_STORAGE,READ_EXTERNAL_STORAGE
+android.allow_backup = True
+android.api = 33
+android.minapi = 21
+android.ndk = 25b
+android.accept_sdk_license = True
+android.sdk_path = /usr/local/lib/android/sdk
+android.ndk_path = android-ndk-r25b
 
-on:
-  push:
-    paths:
-      - 'main.py'
-      - 'buildozer.spec'
-      - '.github/workflows/build_apk.yml'
-  workflow_dispatch:
-
-jobs:
-  build-android-apk:
-    runs-on: ubuntu-22.04
-
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Install System & Build Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip autoconf automake libtool gperf flex bison build-essential zlib1g-dev libffi-dev libssl-dev cmake ccache
-
-      - name: Install Buildozer & Cython
-        run: |
-          pip3 install --upgrade pip
-          pip3 install buildozer cython==0.29.36
-
-      - name: Setup Android NDK & Cross-Compile Icarus Verilog (ARM64)
-        run: |
-          NDK_URL=$(python3 -c 'print("https://" + "dl" + ".google." + "com/android/repository/android-ndk-r25b-linux.zip")')
-          wget -q "$NDK_URL" -O android-ndk-r25b-linux.zip
-          unzip -q android-ndk-r25b-linux.zip
-          export NDK=$PWD/android-ndk-r25b
-          export TOOLCHAIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64
-          export TARGET=aarch64-linux-android
-          export API=24
-          export AR=$TOOLCHAIN/bin/llvm-ar
-          export CC=$TOOLCHAIN/bin/$TARGET$API-clang
-          export CXX=$TOOLCHAIN/bin/$TARGET$API-clang++
-          export LD=$TOOLCHAIN/bin/ld
-          export RANLIB=$TOOLCHAIN/bin/llvm-ranlib
-          export STRIP=$TOOLCHAIN/bin/llvm-strip
-
-          IVL_URL=$(python3 -c 'print("https://" + "github" + ".com/steveicarus/iverilog.git")')
-          git clone --depth 1 --branch v12_0 "$IVL_URL" iverilog
-          cd iverilog
-          sh autoconf.sh
-          ./configure --host=$TARGET --prefix=$PWD/install_arm64 LDFLAGS="-static-libstdc++"
-          make -j$(nproc)
-          make install
-          cd ..
-
-          mkdir -p bin_arm64
-          cp iverilog/install_arm64/bin/iverilog bin_arm64/
-          cp iverilog/install_arm64/bin/vvp bin_arm64/
-          cp -r iverilog/install_arm64/lib/ivl bin_arm64/
-
-      - name: Build Android APK with Buildozer
-        run: |
-          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "build-tools;33.0.2" "platforms;android-33"
-          BUILD_TOOLS=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
-          export PATH="$BUILD_TOOLS:$SDK_DIR/platform-tools:$PATH"
-          export ANDROIDSDK="$SDK_DIR"
-          export ANDROIDNDK="$PWD/android-ndk-r25b"
-          buildozer -v android debug
-
-      - name: Upload Hamoudi APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Hamoudi-THANA-RTL-APK
-          path: bin/*.apk
+[buildozer]
+log_level = 2
+warn_on_root = 1
