@@ -1,0 +1,62 @@
+name: Build Hamoudi Offline Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install System & Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip autoconf automake libtool gperf flex bison build-essential zlib1g-dev libffi-dev libssl-dev cmake ccache
+
+      - name: Install Buildozer & Cython
+        run: |
+          pip3 install --upgrade pip
+          pip3 install buildozer cython==0.29.36
+
+      - name: Setup Android NDK & Cross-Compile Icarus Verilog (ARM64)
+        run: |
+          wget -q https://google.com
+          unzip -q android-ndk-r25b-linux.zip
+          export NDK=$PWD/android-ndk-r25b
+          export TOOLCHAIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64
+          export TARGET=aarch64-linux-android
+          export API=24
+          export AR=$TOOLCHAIN/bin/llvm-ar
+          export CC=$TOOLCHAIN/bin/$TARGET$API-clang
+          export CXX=$TOOLCHAIN/bin/$TARGET$API-clang++
+          export LD=$TOOLCHAIN/bin/ld
+          export RANLIB=$TOOLCHAIN/bin/llvm-ranlib
+          export STRIP=$TOOLCHAIN/bin/llvm-strip
+
+          git clone --depth 1 --branch v12_0 https://github.com
+          cd iverilog
+          sh autoconf.sh
+          ./configure --host=$TARGET --prefix=$PWD/install_arm64 LDFLAGS="-static-libstdc++"
+          make -j$(nproc)
+          make install
+          cd ..
+
+          mkdir -p bin_arm64
+          cp iverilog/install_arm64/bin/iverilog bin_arm64/
+          cp iverilog/install_arm64/bin/vvp bin_arm64/
+          cp -r iverilog/install_arm64/lib/ivl bin_arm64/
+
+      - name: Build Android APK with Buildozer
+        run: |
+          buildozer -v android debug
+
+      - name: Upload Hamoudi APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hamoudi-THANA-RTL-APK
+          path: bin/*.apk
