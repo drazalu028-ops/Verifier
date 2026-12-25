@@ -19,7 +19,7 @@ jobs:
       - name: Install System & Build Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip autoconf automake libtool gperf flex bison build-essential zlib1g-dev libffi-dev libssl-dev cmake ccache aidl
+          sudo apt-get install -y git zip unzip openjdk-17-jdk python3-pip autoconf automake libtool gperf flex bison build-essential zlib1g-dev libffi-dev libssl-dev cmake ccache
 
       - name: Install Buildozer & Cython
         run: |
@@ -58,8 +58,12 @@ jobs:
 
       - name: Build Android APK with Buildozer
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "build-tools;33.0.2" "platforms;android-33" || true
-          export PATH="$ANDROID_HOME/build-tools/33.0.2:$PATH"
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "build-tools;33.0.2" "platforms;android-33"
+          BUILD_TOOLS=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
+          export PATH="$BUILD_TOOLS:$SDK_DIR/platform-tools:$PATH"
+          export ANDROIDSDK="$SDK_DIR"
+          export ANDROIDNDK="$PWD/android-ndk-r25b"
           buildozer -v android debug
 
       - name: Upload Hamoudi APK
