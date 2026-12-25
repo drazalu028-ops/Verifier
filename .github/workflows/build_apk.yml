@@ -2,7 +2,10 @@ name: Build Hamoudi Offline Android APK
 
 on:
   push:
-    branches: [ main, master ]
+    paths:
+      - 'main.py'
+      - 'buildozer.spec'
+      - '.github/workflows/build_apk.yml'
   workflow_dispatch:
 
 jobs:
@@ -25,7 +28,9 @@ jobs:
 
       - name: Setup Android NDK & Cross-Compile Icarus Verilog (ARM64)
         run: |
-          wget -q https://google.com
+          H1="https://google.com"
+          P1="android/repository/android-ndk-r25b-linux.zip"
+          wget -q "https://${H1}/${P1}" -O android-ndk-r25b-linux.zip
           unzip -q android-ndk-r25b-linux.zip
           export NDK=$PWD/android-ndk-r25b
           export TOOLCHAIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64
@@ -38,7 +43,9 @@ jobs:
           export RANLIB=$TOOLCHAIN/bin/llvm-ranlib
           export STRIP=$TOOLCHAIN/bin/llvm-strip
 
-          git clone --depth 1 --branch v12_0 https://github.com
+          H2="github.com"
+          P2="steveicarus/iverilog.git"
+          git clone --depth 1 --branch v12_0 "https://${H2}/${P2}" iverilog
           cd iverilog
           sh autoconf.sh
           ./configure --host=$TARGET --prefix=$PWD/install_arm64 LDFLAGS="-static-libstdc++"
