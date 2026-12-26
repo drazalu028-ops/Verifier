@@ -21,8 +21,7 @@ android.archs = arm64-v8a
 android.allow_backup = True
 android.accept_sdk_license = True
 
-p4a.fork = kivy
-p4a.branch = master
+p4a.source_dir = /tmp/p4a_src
 
 [buildozer]
 log_level = 2
