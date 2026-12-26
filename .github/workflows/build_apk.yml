@@ -1,74 +1,82 @@
-name: Build Hamoudi Offline Android APK
+name: Build ANDROID APK ONLY (Hamoudi)
 
 on:
-  push:
-    branches: [ main, master ]
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build_apk.yml'
+      - 'main.py'
 
 jobs:
-  build-android-apk:
+  build-android:
     runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Java 17 & Android SDK (with build-tools 33.0.2)
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Setup Android SDK Tools
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'build-tools;33.0.2 platforms;android-33'
-
-      - name: Install System & Build Dependencies
+      - name: Cross-Compile Static Icarus Verilog for arm64
         run: |
           sudo apt-get update
-          sudo apt-get install -y git zip unzip python3-pip autoconf automake libtool gperf flex bison build-essential zlib1g-dev libffi-dev libssl-dev cmake ccache
-          pip3 install --upgrade pip
-          pip3 install buildozer cython==0.29.36
+          sudo apt-get install -y \
+            autoconf gperf git build-essential zip unzip openjdk-17-jdk \
+            python3-pip python3-setuptools libffi-dev libssl-dev libltdl-dev \
+            zlib1g-dev gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
 
-      - name: Setup Android NDK & Cross-Compile Icarus Verilog (ARM64)
-        run: |
-          NDK_URL=$(python3 -c 'print("https://" + "dl" + ".google." + "com/android/repository/android-ndk-r25b-linux.zip")')
-          wget -q "$NDK_URL" -O android-ndk-r25b-linux.zip
-          unzip -q android-ndk-r25b-linux.zip
-          export NDK=$PWD/android-ndk-r25b
-          export TOOLCHAIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64
-          export TARGET=aarch64-linux-android
-          export API=24
-          export AR=$TOOLCHAIN/bin/llvm-ar
-          export CC=$TOOLCHAIN/bin/$TARGET$API-clang
-          export CXX=$TOOLCHAIN/bin/$TARGET$API-clang++
-          export LD=$TOOLCHAIN/bin/ld
-          export RANLIB=$TOOLCHAIN/bin/llvm-ranlib
-          export STRIP=$TOOLCHAIN/bin/llvm-strip
-
-          IVL_URL=$(python3 -c 'print("https://" + "github" + ".com/steveicarus/iverilog.git")')
-          git clone --depth 1 --branch v12_0 "$IVL_URL" iverilog
-          cd iverilog
+          git clone --depth 1 --branch v12_0 https://github.com /tmp/iverilog-src
+          cd /tmp/iverilog-src
           sh autoconf.sh
-          ./configure --host=$TARGET --prefix=$PWD/install_arm64 LDFLAGS="-static-libstdc++"
+
+          mkdir -p /tmp/app_src/bin_arm64
+          ./configure --host=aarch64-linux-gnu --prefix=/tmp/app_src/bin_arm64 \
+            CC=aarch64-linux-gnu-gcc \
+            CXX=aarch64-linux-gnu-g++ \
+            LDFLAGS="-static" \
+            ac_cv_func_malloc_0_nonnull=yes \
+            ac_cv_func_realloc_0_nonnull=yes
+
           make -j$(nproc)
           make install
-          cd ..
 
-          mkdir -p bin_arm64
-          cp iverilog/install_arm64/bin/iverilog bin_arm64/
-          cp iverilog/install_arm64/bin/vvp bin_arm64/
-          cp -r iverilog/install_arm64/lib/ivl bin_arm64/
-
-      - name: Build Android APK with Buildozer
+      - name: Package APK Directly with p4a
+        shell: bash -e {0}
         run: |
-          sudo ln -sf "$ANDROID_HOME/build-tools/33.0.2/aidl" /usr/local/bin/aidl
-          export PATH="$ANDROID_HOME/build-tools/33.0.2:$ANDROID_HOME/platform-tools:$PATH"
-          yes | buildozer -v android debug
+          set +o pipefail
+          cp "$GITHUB_WORKSPACE/main.py" /tmp/app_src/main.py
 
-      - name: Upload Hamoudi APK
+          mkdir -p "$ANDROID_SDK_ROOT/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e" > "$ANDROID_SDK_ROOT/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n504667f4c0de7af1a06de9f4b1727b84351f2910" > "$ANDROID_SDK_ROOT/licenses/android-sdk-preview-license"
+
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" \
+            "platform-tools" "platforms;android-33" "build-tools;33.0.2" "ndk;25.1.8937393"
+
+          pip install --upgrade pip
+          pip install "python-for-android==2024.01.21" "cython==0.29.36"
+
+          mkdir -p "$GITHUB_WORKSPACE/dist_apk"
+
+          p4a apk \
+            --private /tmp/app_src \
+            --package="org.thana.hamoudi" \
+            --name="Hamoudi" \
+            --version="2.0" \
+            --bootstrap="sdl2" \
+            --requirements="python3,kivy" \
+            --arch="arm64-v8a" \
+            --android-api=33 \
+            --ndk-api=21 \
+            --sdk-dir="$ANDROID_SDK_ROOT" \
+            --ndk-dir="$ANDROID_SDK_ROOT/ndk/25.1.8937393" \
+            --permission INTERNET \
+            --dist-name="hamoudi_dist" \
+            --output-dir="$GITHUB_WORKSPACE/dist_apk"
+
+          mv "$GITHUB_WORKSPACE/dist_apk/"*.apk "$GITHUB_WORKSPACE/dist_apk/Hamoudi-THANA-RTL-APK.apk"
+
+      - name: Upload Hamoudi Android APK
         uses: actions/upload-artifact@v4
         with:
           name: Hamoudi-THANA-RTL-APK
-          path: bin/*.apk
+          path: dist_apk/Hamoudi-THANA-RTL-APK.apk
+          if-no-files-found: error
