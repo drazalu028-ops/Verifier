@@ -56,6 +56,8 @@ jobs:
       - name: Build Android APK with Buildozer
         run: |
           yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/usr/local/lib/android/sdk "build-tools;33.0.2" "platforms;android-33"
+          AIDL_BIN=$(find /usr/local/lib/android/sdk -name "aidl" | head -n 1)
+          sudo ln -sf "$AIDL_BIN" /usr/local/bin/aidl
           buildozer -v android debug
 
       - name: Upload Hamoudi APK
