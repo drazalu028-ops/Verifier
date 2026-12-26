@@ -1,4 +1,3 @@
-
 name: Build ANDROID APK ONLY (Hamoudi)
 
 on:
@@ -11,72 +10,94 @@ on:
 jobs:
   build-android:
     runs-on: ubuntu-22.04
-    container:
-      image: kivy/buildozer:latest
-      options: --user root
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Cross-Compile Icarus Verilog v12_0 for arm64-v8a
+      - name: Install Build Dependencies & Static Icarus Verilog
         run: |
-          apt-get update && apt-get install -y autoconf gperf git build-essential
-          export NDK=$(find /root/.buildozer/android/platform -maxdepth 1 -name "android-ndk-*" | head -n 1)
-          export TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
-          export TARGET=aarch64-linux-android
-          export API=21
-          export AR="$TOOLCHAIN/bin/llvm-ar"
-          export CC="$TOOLCHAIN/bin/$TARGET$API-clang"
-          export AS="$CC"
-          export CXX="$TOOLCHAIN/bin/$TARGET$API-clang++"
-          export LD="$TOOLCHAIN/bin/ld"
-          export RANLIB="$TOOLCHAIN/bin/llvm-ranlib"
-          export STRIP="$TOOLCHAIN/bin/llvm-strip"
+          sudo apt-get update
+          sudo apt-get install -y \
+            autoconf gperf git build-essential zip unzip openjdk-17-jdk \
+            python3-pip python3-setuptools libffi-dev libssl-dev libltdl-dev \
+            zlib1g-dev libncurses5:i386 libstdc++6:i386 zlib1g:i386 \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
 
           git clone --depth 1 --branch v12_0 https://github.com /tmp/iverilog-src
           cd /tmp/iverilog-src
           sh autoconf.sh
 
           mkdir -p "$GITHUB_WORKSPACE/bin_arm64"
-          ./configure --host=$TARGET --prefix="$GITHUB_WORKSPACE/bin_arm64" \
+          ./configure --host=aarch64-linux-gnu --prefix="$GITHUB_WORKSPACE/bin_arm64" \
+            CC=aarch64-linux-gnu-gcc \
+            CXX=aarch64-linux-gnu-g++ \
+            LDFLAGS="-static" \
             ac_cv_func_malloc_0_nonnull=yes \
             ac_cv_func_realloc_0_nonnull=yes
 
           make -j$(nproc)
           make install
 
-      - name: Build APK with Buildozer (Fixing Aidl & Paths)
+      - name: Patch Buildozer Source Code to Eliminate 'yes' Broken Pipe Forever
         run: |
-          cd "$GITHUB_WORKSPACE"
+          pip install --upgrade pip
+          pip install buildozer "cython==0.29.36"
 
-          export ANDROID_SDK_ROOT="$HOME/android-sdk"
-          mkdir -p "$ANDROID_SDK_ROOT/licenses"
-          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e" > "$ANDROID_SDK_ROOT/licenses/android-sdk-license"
-          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n504667f4c0de7af1a06de9f4b1727b84351f2910" > "$ANDROID_SDK_ROOT/licenses/android-sdk-preview-license"
+          # تعديل كود مكتبة buildozer نفسه لحذف استدعاء yes الذي يسبب Broken pipe
+          python3 - << 'EOF'
+          import buildozer, os, glob
+          b_dir = os.path.dirname(buildozer.__file__)
+          for py_file in glob.glob(os.path.join(b_dir, "**", "*.py"), recursive=True):
+              with open(py_file, "r", encoding="utf-8") as f:
+                  content = f.read()
+              if "yes" in content and "sdkmanager" in content:
+                  content = content.replace('sh.yes(', 'sh.echo("y", ')
+                  content = content.replace('"yes | "', '""')
+                  content = content.replace("'yes | '", "''")
+                  with open(py_file, "w", encoding="utf-8") as f:
+                      f.write(content)
+                  print("Patched:", py_file)
+          EOF
 
-          SDKMANAGER=$(find / -name "sdkmanager" 2>/dev/null | head -n 1)
-          "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" \
-            "platform-tools" \
+      - name: Link Pre-installed SDK & Build APK
+        run: |
+          mkdir -p "$HOME/.buildozer/android/platform"
+          ln -sfn "$ANDROID_SDK_ROOT" "$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$ANDROID_SDK_ROOT/tools/bin"
+          ln -sfn "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_SDK_ROOT/tools/bin/sdkmanager"
+
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" \
+            "build-tools;33.0.2" \
             "platforms;android-33" \
-            "build-tools;33.0.2"
+            "ndk;25.1.8937393"
 
-          export ANDROID_NDK_ROOT=$(find /root/.buildozer/android/platform -maxdepth 1 -name "android-ndk-*" | head -n 1)
+          ln -sfn "$ANDROID_SDK_ROOT/ndk/25.1.8937393" "$HOME/.buildozer/android/platform/android-ndk-r25b"
 
-          buildozer init || true
-          sed -i 's/^title = .*/title = حمودي/' buildozer.spec
-          sed -i 's/^package.name = .*/package.name = hamoudi/' buildozer.spec
-          sed -i 's/^package.domain = .*/package.domain = org.thana/' buildozer.spec
-          sed -i 's/^#android.archs = .*/android.archs = arm64-v8a/' buildozer.spec
-          sed -i 's/^android.archs = .*/android.archs = arm64-v8a/' buildozer.spec
-          sed -i 's/^#android.accept_sdk_license = .*/android.accept_sdk_license = True/' buildozer.spec
-          sed -i 's/^android.accept_sdk_license = .*/android.accept_sdk_license = True/' buildozer.spec
-          sed -i 's/^#android.build_tools = .*/android.build_tools = 33.0.2/' buildozer.spec
-          sed -i 's/^android.build_tools = .*/android.build_tools = 33.0.2/' buildozer.spec
-          sed -i "s|^#android.sdk_path = .*|android.sdk_path = $ANDROID_SDK_ROOT|" buildozer.spec
-          sed -i "s|^android.sdk_path = .*|android.sdk_path = $ANDROID_SDK_ROOT|" buildozer.spec
-          sed -i "s|^#android.ndk_path = .*|android.ndk_path = $ANDROID_NDK_ROOT|" buildozer.spec
-          sed -i "s|^android.ndk_path = .*|android.ndk_path = $ANDROID_NDK_ROOT|" buildozer.spec
+          rm -f buildozer.spec
+          cat << 'EOF' > buildozer.spec
+          [app]
+          title = حمودي
+          package.name = hamoudi
+          package.domain = org.thana
+          source.dir = .
+          source.include_exts = py,png,jpg,kv,atlas,v,so,vvp,ivl
+          version = 2.0
+          requirements = python3,kivy
+          orientation = portrait
+          fullscreen = 0
+          android.permissions = INTERNET
+          android.api = 33
+          android.minapi = 21
+          android.ndk = 25b
+          android.build_tools = 33.0.2
+          android.archs = arm64-v8a
+          android.accept_sdk_license = True
+          [buildozer]
+          log_level = 2
+          warn_on_root = 0
+          EOF
+          python3 -c 'lines=open("buildozer.spec").readlines(); open("buildozer.spec","w").writelines(l[10:] if l.startswith("          ") else l for l in lines)'
 
           buildozer -v android debug
 
