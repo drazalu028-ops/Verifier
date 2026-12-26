@@ -1,11 +1,13 @@
-name: Build ANDROID APK ONLY (Hamoudi)
+name: Build Android APK (THANA RTL Verifier)
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - '.github/workflows/build_apk.yml'
       - 'main.py'
+      - 'buildozer.spec'
+      - 'bin_arm64/**'
+      - '.github/workflows/build_apk.yml'
 
 jobs:
   build-android:
@@ -15,68 +17,50 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Cross-Compile Static Icarus Verilog for arm64
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install System Dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            autoconf gperf git build-essential zip unzip openjdk-17-jdk \
-            python3-pip python3-setuptools libffi-dev libssl-dev libltdl-dev \
-            zlib1g-dev gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+            git zip unzip curl openjdk-17-jdk python3-pip autoconf libtool pkg-config \
+            zlib1g-dev libncurses5-dev libncursesw5-dev libtinfo6 cmake \
+            libffi-dev libssl-dev automake ccache aidl
 
-          git clone --depth 1 --branch v12_0 https://github.com /tmp/iverilog-src
-          cd /tmp/iverilog-src
-          sh autoconf.sh
-
-          mkdir -p /tmp/app_src/bin_arm64
-          ./configure --host=aarch64-linux-gnu --prefix=/tmp/app_src/bin_arm64 \
-            CC=aarch64-linux-gnu-gcc \
-            CXX=aarch64-linux-gnu-g++ \
-            LDFLAGS="-static" \
-            ac_cv_func_malloc_0_nonnull=yes \
-            ac_cv_func_realloc_0_nonnull=yes
-
-          make -j$(nproc)
-          make install
-
-      - name: Package APK Directly with p4a
-        shell: bash -e {0}
+      - name: Install Buildozer, Cython & p4a
         run: |
-          set +o pipefail
-          cp "$GITHUB_WORKSPACE/main.py" /tmp/app_src/main.py
-
-          mkdir -p "$ANDROID_SDK_ROOT/licenses"
-          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e" > "$ANDROID_SDK_ROOT/licenses/android-sdk-license"
-          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n504667f4c0de7af1a06de9f4b1727b84351f2910" > "$ANDROID_SDK_ROOT/licenses/android-sdk-preview-license"
-
-          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" \
-            "platform-tools" "platforms;android-33" "build-tools;33.0.2" "ndk;25.1.8937393"
-
           pip install --upgrade pip
-          pip install "python-for-android==2024.01.21" "cython==0.29.36"
+          pip install buildozer cython==0.29.36 python-for-android
 
-          mkdir -p "$GITHUB_WORKSPACE/dist_apk"
+      - name: Pre-accept Android SDK Licenses
+        run: |
+          mkdir -p ~/.buildozer/android/platform/android-sdk/licenses
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee" > ~/.buildozer/android/platform/android-sdk/licenses/android-sdk-license
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > ~/.buildozer/android/platform/android-sdk/licenses/android-sdk-preview-license
+          printf "\nd975f751698a77b662f1254ddbeed3901e976f5a" > ~/.buildozer/android/platform/android-sdk/licenses/intel-android-extra-license
 
-          p4a apk \
-            --private /tmp/app_src \
-            --package="org.thana.hamoudi" \
-            --name="Hamoudi" \
-            --version="2.0" \
-            --bootstrap="sdl2" \
-            --requirements="python3,kivy" \
-            --arch="arm64-v8a" \
-            --android-api=33 \
-            --ndk-api=21 \
-            --sdk-dir="$ANDROID_SDK_ROOT" \
-            --ndk-dir="$ANDROID_SDK_ROOT/ndk/25.1.8937393" \
-            --permission INTERNET \
-            --dist-name="hamoudi_dist" \
-            --output-dir="$GITHUB_WORKSPACE/dist_apk"
+      - name: Link Installed p4a to Buildozer
+        run: |
+          mkdir -p .buildozer/android/platform
+          P4A_PATH=$(python -c "import pythonforandroid, os; print(os.path.dirname(pythonforandroid.__file__))")
+          ln -s "$P4A_PATH" .buildozer/android/platform/python-for-android
 
-          mv "$GITHUB_WORKSPACE/dist_apk/"*.apk "$GITHUB_WORKSPACE/dist_apk/Hamoudi-THANA-RTL-APK.apk"
+      - name: Set Executable Permissions
+        run: |
+          if [ -d "bin_arm64" ]; then chmod -R +x bin_arm64/; fi
 
-      - name: Upload Hamoudi Android APK
+      - name: Build APK with Buildozer
+        env:
+          BUILDOZER_WARN_ON_ROOT: 0
+        run: |
+          buildozer -v android debug
+
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Hamoudi-THANA-RTL-APK
-          path: dist_apk/Hamoudi-THANA-RTL-APK.apk
+          name: THANA-RTL-Verifier-APK
+          path: bin/*.apk
           if-no-files-found: error
